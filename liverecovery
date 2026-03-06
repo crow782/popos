@@ -1,0 +1,71 @@
+# 2) Ripristino del bootloader e del kernel via chroot
+# Questa è la procedura più efficace quando il sistema non arriva al boot o rimane a schermo nero dopo il bootloader.
+# 2.1 Sblocca (se cifrato) e monta le partizioni
+# Esempio con LUKS (adatta i device):
+sudo cryptsetup luksOpen /dev/nvme0n1p3 cryptroot
+
+# Monta la root
+sudo mount /dev/mapper/cryptroot /mnt
+
+# Se hai /boot separata
+# sudo mount /dev/nvme0n1p2 /mnt/boot
+
+# Monta la EFI (richiesta per UEFI)
+sudo mount /dev/nvme0n1p1 /mnt/boot/efi
+
+# Bind mounts necessari per chroot
+for i in /dev /dev/pts /proc /sys /run; do sudo mount --bind $i /mnt$i; done
+# 2.2 Entra nel sistema con chroot
+sudo chroot /mnt
+# 2.3 Sistema pacchetti e dipendenze
+dpkg --configure -a
+apt -f install
+apt update
+apt full-upgrade
+# 2.4 Rigenera initramfs e voci di boot (Pop!_OS usa systemd‑boot)
+# Assicurati che le directory esistano
+mkdir -p /boot/efi
+
+# Reinstall systemd-boot nel firmware UEFI
+bootctl status
+bootctl install
+
+# Rigenera initramfs (tutti i kernel)
+update-initramfs -u -k all
+
+# Rigenera le voci di avvio (kernelstub è usato da Pop!_OS)
+kernelstub -v
+
+# 2.5 (Opzionale) Reinstalla metapacchetti chiave Se sospetti kernel o driver danneggiati:
+# Metapacchetti “generici” utili; Pop!_OS può avere nomenclature specifiche
+apt install --reinstall systemd-boot systemd-sysv kernelstub linux-generic
+
+# Se usi NVIDIA su Pop!_OS:
+apt install --reinstall system76-driver-nvidia system76-power
+
+# 2.6 Uscita e smontaggio pulito
+exit
+for i in /run /sys /proc /dev/pts /dev; do sudo umount /mnt$i; done
+sudo umount /mnt/boot/efi || true
+sudo umount /mnt/boot || true
+sudo umount /mnt
+# Se avevi aperto LUKS:
+sudo cryptsetup close cryptroot
+
+# 4) Problemi grafici (schermo nero dopo login)
+# In chroot o da Live + mount + chroot
+apt update
+apt install --reinstall system76-power
+# Per NVIDIA:
+apt install --reinstall system76-driver-nvidia
+# Poi rigenera initramfs e kernelstub
+update-initramfs -u -k all
+kernelstub -v
+
+
+
+# 6) Backup rapido da Live (consigliato prima di interventi)
+# Monta la root (e sblocca LUKS se serve), poi:
+sudo mkdir -p /media/usb
+sudo mount /dev/sdY1 /media/usb   # il tuo disco esterno
+sudo rsync -aHAX --info=progress2 /mnt/home/tuo_utente/ /media/usb/backup_home/
